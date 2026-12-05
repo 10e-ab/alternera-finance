@@ -1,0 +1,91 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  MIX_ENV: test
+  # Schedulers otherwise busy-wait between tests, as in Alternera's CI.
+  ELIXIR_ERL_OPTIONS: "+sbwt none +sbwtdcpu none +sbwtdio none"
+
+jobs:
+  # The package's own tests: the contract, the actions and the UI with the
+  # resource SDK's kits, no proxy around. The resources are tables, so the
+  # job has a Postgres.
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+    - uses: actions/checkout@v5
+    - uses: erlef/setup-beam@v1
+      with:
+        otp-version: "29.1.2"
+        elixir-version: "1.20.4-otp-29"
+    - uses: actions/cache@v4
+      with:
+        path: |
+          deps
+          _build
+        key: ${{ runner.os }}-mix-${{ hashFiles('mix.exs') }}
+    - run: mix deps.get
+    # Compiled first: the formatter's Spark plugin loads the resources' DSL.
+    - run: mix compile --warnings-as-errors
+    - run: mix format --check-formatted
+    - run: mix test --warnings-as-errors
+
+  # Sobelow at the gate Alternera's CI kept for the package before it moved
+  # here: medium threshold, failing on a high finding.
+  sobelow:
+    name: Sobelow
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v5
+    - uses: erlef/setup-beam@v1
+      with:
+        otp-version: "29.1.2"
+        elixir-version: "1.20.4-otp-29"
+    - run: mix archive.install hex sobelow --force
+    - run: mix sobelow --threshold medium --exit=high --skip -i Config.CSP,Config.HTTPS --compact
+
+  # What `mix hex.build` would publish: catches missing files or metadata
+  # before a release. The proxy runs the migrations from the package's priv,
+  # and reads the user guide page at compile time.
+  package:
+    name: Hex package
+    runs-on: ubuntu-latest
+    env:
+      MIX_ENV: dev
+    steps:
+    - uses: actions/checkout@v5
+    - uses: erlef/setup-beam@v1
+      with:
+        otp-version: "29.1.2"
+        elixir-version: "1.20.4-otp-29"
+    - run: mix deps.get
+    - name: Build the package
+      run: |
+        mix hex.build --output /tmp/package.tar
+        tar -xOf /tmp/package.tar metadata.config | grep -q 'Apache-2.0' || { echo "not Apache-2.0"; exit 1; }
+        files=$(tar -xOf /tmp/package.tar contents.tar.gz | tar -tz)
+        for file in LICENSE NOTICE docs/user.md priv/resource_repo/migrations/20261123170218_initial.exs; do
+          echo "$files" | grep -qx "$file" || { echo "ships no $file"; exit 1; }
+        done
