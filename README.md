@@ -47,9 +47,17 @@ A change to a resource's attributes needs a migration. Codegen is told where
 to write with flags (see `config/config.exs`):
 
 ```bash
-mix ash.codegen NAME --migration-path priv/resource_repo/migrations \
+mix ash.codegen finance_NAME --migration-path priv/resource_repo/migrations \
   --snapshot-path priv/resource_snapshots
 ```
+
+Start every name with `finance_`: every package's migrations share the
+module namespace `Alternera.Resource.Repo.Migrations`, and the SDK's
+contract kit refuses a module that does not start with `Finance`. When
+codegen writes an extensions migration, delete its `execute`s that create
+Ash's functions (`ash_elixir_or`, `ash_raise_error` and the rest), keep the
+`citext` one, and leave its `down` empty: those functions are the host's.
+See "Migrations" in the SDK's `docs/writing-resource-packages.md`.
 
 ## Example rates
 
