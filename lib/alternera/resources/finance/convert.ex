@@ -53,8 +53,8 @@ defmodule Alternera.Resources.Finance.Convert do
     %{amount: amount, from: from, to: to} = input.arguments
     opts = Ash.Context.to_opts(context)
 
-    with {:ok, from_unit} <- unit(opts, from),
-         {:ok, to_unit} <- unit(opts, to),
+    with {:ok, from_unit} <- unit(opts, from, :from),
+         {:ok, to_unit} <- unit(opts, to, :to),
          {:ok, result} <- convert(amount, from_unit, to_unit) do
       {:ok, %{amount: amount, from: from_unit.code, to: to_unit.code, result: result}}
     else
@@ -107,24 +107,58 @@ defmodule Alternera.Resources.Finance.Convert do
     |> String.length()
   end
 
-  defp unit(opts, code) do
-    code = String.upcase(String.trim(code))
+  # A unit by its code as stored, in any case: `kg` finds `KG`, `mL` stays
+  # `mL`. Codes are unique as written, not by case (`mm` and `Mm` are two
+  # units), so the exact code is looked up first (on the code's index, and
+  # without trusting the database's `lower()` to fold case as Elixir does);
+  # only when it names no unit is the case ignored, and a code that then
+  # matches several units is refused rather than guessed. An error names
+  # the argument (`field`) the code came from.
+  defp unit(opts, code, field) do
+    code = String.trim(code)
 
+    with {:ok, nil} <- exact_unit(opts, code),
+         {:ok, units} <- units_in_any_case(opts, code) do
+      case units do
+        [unit] ->
+          {:ok, unit}
+
+        [] ->
+          {:error, InvalidArgument.exception(field: field, message: "There is no unit #{code}")}
+
+        units ->
+          codes = units |> Enum.map(& &1.code) |> Enum.sort() |> Enum.join(", ")
+          message = "#{code} matches more than one unit (#{codes})"
+          {:error, InvalidArgument.exception(field: field, message: message)}
+      end
+    else
+      {:ok, unit} -> {:ok, unit}
+      {:error, _} = error -> error
+    end
+  end
+
+  defp exact_unit(opts, code) do
     UnitOfMeasure
     |> Ash.Query.filter(code == ^code)
     |> Ash.read_one(opts)
-    |> case do
-      {:ok, nil} ->
-        {:error, "There is no unit #{code}"}
-
-      {:ok, unit} ->
-        {:ok, unit}
-
-      {:error, error} ->
-        Logger.warning("Convert: reading unit #{code} failed: #{inspect(error)}")
-        {:error, error}
-    end
+    |> logged(code)
   end
+
+  defp units_in_any_case(opts, code) do
+    lower = String.downcase(code)
+
+    UnitOfMeasure
+    |> Ash.Query.filter(string_downcase(code) == ^lower)
+    |> Ash.read(opts)
+    |> logged(code)
+  end
+
+  defp logged({:error, error} = result, code) do
+    Logger.warning("Convert: reading unit #{code} failed: #{inspect(error)}")
+    result
+  end
+
+  defp logged(result, _code), do: result
 
   # A factor of 0 is allowed (`min: 0`), but nothing converts into it.
   defp not_zero(unit) do
