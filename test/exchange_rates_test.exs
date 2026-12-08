@@ -281,6 +281,42 @@ defmodule Alternera.Resources.ExchangeRatesTest do
     assert Decimal.eq?(result, 2000)
   end
 
+  test "the unit convert action finds a unit by its code as stored, in any case", %{opts: opts} do
+    create = &Ash.create!(Ash.Changeset.for_create(UnitOfMeasure, :create, &1, opts))
+    l = create.(%{code: "L", name: "Litre"})
+    create.(%{code: "mL", name: "Millilitre", base_unit_id: l.id, factor: "0.001"})
+    convert = &Ash.run_action(Ash.ActionInput.for_action(UnitOfMeasure, :convert, &1, opts))
+
+    assert {:ok, %{from: "mL", to: "L", result: result}} =
+             convert.(%{amount: "250", from: "mL", to: "L"})
+
+    assert Decimal.eq?(result, Decimal.new("0.25"))
+    assert {:ok, %{from: "mL", to: "L"}} = convert.(%{amount: "1", from: "ML", to: " l "})
+  end
+
+  test "the unit convert action prefers the exact code and refuses an ambiguous one", %{
+    opts: opts
+  } do
+    create = &Ash.create!(Ash.Changeset.for_create(UnitOfMeasure, :create, &1, opts))
+    m = create.(%{code: "M", name: "Metre"})
+    create.(%{code: "mm", name: "Millimetre", base_unit_id: m.id, factor: "0.001"})
+    create.(%{code: "Mm", name: "Megametre", base_unit_id: m.id, factor: "1000000"})
+    convert = &Ash.run_action(Ash.ActionInput.for_action(UnitOfMeasure, :convert, &1, opts))
+
+    assert {:ok, %{from: "Mm", result: result}} = convert.(%{amount: "1", from: "Mm", to: "mm"})
+    assert Decimal.eq?(result, 1_000_000_000)
+
+    assert {:error, error} = convert.(%{amount: "1", from: "MM", to: "M"})
+    assert %{errors: [%{field: :from}]} = error
+    assert Exception.message(error) =~ "MM matches more than one unit (Mm, mm)"
+
+    assert {:error, %{errors: [%{field: :from, message: "There is no unit T"}]}} =
+             convert.(%{amount: "1", from: "T", to: "M"})
+
+    assert {:error, %{errors: [%{field: :to, message: "There is no unit T"}]}} =
+             convert.(%{amount: "1", from: "M", to: "T"})
+  end
+
   test "the exchange rates' Convert button says the result and the rate", %{
     tenant: tenant,
     actor: actor,

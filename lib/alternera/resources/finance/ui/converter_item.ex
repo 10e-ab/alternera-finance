@@ -23,11 +23,30 @@ defmodule Alternera.Resources.Finance.UI.ConverterItem do
   def load(arg, ctx) do
     case Records.all(ctx, UnitOfMeasure, sort: [code: :asc]) do
       {:ok, %{records: units, truncated?: truncated?}} ->
-        {:ok, %{units: units, truncated?: truncated?, opened_on: arg && String.upcase(arg)}}
+        {:ok, %{units: units, truncated?: truncated?, opened_on: opened_on(units, arg)}}
 
       {:error, error} ->
         Logger.warning("Unit converter: reading the units failed: #{inspect(error)}")
         {:error, "the units could not be read"}
+    end
+  end
+
+  # The code of the unit the tab was opened on, as stored: the exact code,
+  # else the one unit it names in another case (`kg` opens `KG`); nil when
+  # it names no unit or several, so the tab starts on the first unit.
+  defp opened_on(_units, nil), do: nil
+
+  defp opened_on(units, arg) do
+    code = String.trim(arg)
+    lower = String.downcase(code)
+
+    if Enum.any?(units, &(&1.code == code)) do
+      code
+    else
+      case Enum.filter(units, &(String.downcase(&1.code) == lower)) do
+        [unit] -> unit.code
+        _none_or_several -> nil
+      end
     end
   end
 

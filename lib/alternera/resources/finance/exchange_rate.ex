@@ -24,6 +24,9 @@ defmodule Alternera.Resources.Finance.ExchangeRate do
     description "Daily exchange rates between two currencies, the history kept."
     list_fields([:rate_date, :base_currency_id, :quote_currency_id, :rate, :source])
 
+    # `record_rates` is left out of `mcp:` on purpose: the proxy's MCP tools
+    # run only the generic actions in `read_only_actions` (calculations) and
+    # never one that writes, so listing it there would expose nothing.
     expose(
       api: [:index, :get, :post, :patch, :delete, :record_rates, :convert, :rate, :history],
       mcp: [:read, :create, :update, :convert, :rate, :history]

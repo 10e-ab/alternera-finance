@@ -86,6 +86,6 @@ jobs:
         mix hex.build --output /tmp/package.tar
         tar -xOf /tmp/package.tar metadata.config | grep -q 'Apache-2.0' || { echo "not Apache-2.0"; exit 1; }
         files=$(tar -xOf /tmp/package.tar contents.tar.gz | tar -tz)
-        for file in LICENSE NOTICE docs/user.md priv/resource_repo/migrations/20261123170218_initial.exs; do
+        for file in LICENSE NOTICE docs/user.md priv/resource_repo/migrations/20261123170218_finance_initial.exs; do
           echo "$files" | grep -qx "$file" || { echo "ships no $file"; exit 1; }
         done

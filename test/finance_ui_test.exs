@@ -257,5 +257,43 @@ defmodule Alternera.Resources.FinanceUITest do
 
       assert has_element?(view, "#subject", "many is not a number")
     end
+
+    test "the converter opens on a unit whose code is not in capitals", %{ctx: ctx, units: units} do
+      [_g, _kg, l] = units
+
+      Ash.create!(
+        Ash.Changeset.for_create(
+          UnitOfMeasure,
+          :create,
+          %{code: "mL", name: "Millilitre", base_unit_id: l.id, factor: "0.001"},
+          UI.opts(ctx)
+        )
+      )
+
+      ctx = %{ctx | resource: nil, package_id: "finance"}
+
+      {:ok, view, _html} =
+        live_ui(Alternera.Resources.Finance.UI.ConverterItem, ctx, arg: "mL")
+
+      assert has_element?(view, "#harness-title", "Convert · mL")
+      assert has_element?(view, "#subject-converter-results [data-unit=L]", "0.001")
+    end
+
+    test "the converter tells units apart that differ only in case", %{ctx: ctx, units: units} do
+      [g, _kg, _l] = units
+      create = &Ash.create!(Ash.Changeset.for_create(UnitOfMeasure, :create, &1, UI.opts(ctx)))
+      create.(%{code: "mg", name: "Milligram", base_unit_id: g.id, factor: "0.001"})
+      create.(%{code: "Mg", name: "Megagram", base_unit_id: g.id, factor: "1000000"})
+      ctx = %{ctx | resource: nil, package_id: "finance"}
+
+      {:ok, view, _html} = live_ui(Alternera.Resources.Finance.UI.ConverterItem, ctx, arg: "Mg")
+      assert has_element?(view, "#harness-title", "Convert · Mg")
+      assert has_element?(view, "#subject-converter-results [data-unit=mg]", "1000000000")
+
+      # MG names both: the tab starts on the first unit, as with no unit.
+      {:ok, view, _html} = live_ui(Alternera.Resources.Finance.UI.ConverterItem, ctx, arg: "MG")
+      assert has_element?(view, "#harness-title", "Unit converter")
+      assert has_element?(view, "#subject-converter-results")
+    end
   end
 end

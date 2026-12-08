@@ -122,6 +122,8 @@ they are changed or deleted.
 Open a unit's row to see **Conversions**: what one of the unit makes in
 each other unit of the same base unit. **Convert** above the table converts
 an amount between two units by their codes, the result in its dialog.
+A code is found in any case (`kg` finds `KG`) unless two units differ only
+in case, such as `mm` and `Mm`: then type the code exactly as it is stored.
 
 **By base unit**, beside Table and Tree, shows a column per base unit with
 its multiples and what one of each makes. Its **Convert** buttons open the
